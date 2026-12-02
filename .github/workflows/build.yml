@@ -1,0 +1,32 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: 26.1.10909125
+  CMAKE_VERSION: 3.22.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Works with either layout:
+      #  - project files committed directly (settings.gradle.kts at repo root or in a sub-folder), or
+      #  - a project .zip committed in the repo root (it is extracted automatically).
+      - name: Locate Gradle project
+        id: proj
+        shell: bash
+        run: |
