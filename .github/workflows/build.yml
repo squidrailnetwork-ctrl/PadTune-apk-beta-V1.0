@@ -30,3 +30,66 @@ jobs:
         id: proj
         shell: bash
         run: |
+          set -euo pipefail
+          if [ -z "$(find . -name settings.gradle.kts -not -path './.git/*' | head -n 1)" ]; then
+            zipfile="$(find . -maxdepth 1 -iname '*.zip' | head -n 1 || true)"
+            if [ -n "$zipfile" ]; then
+              echo "Extracting $zipfile"
+              mkdir -p _unzipped
+              unzip -q -o "$zipfile" -d _unzipped
+            fi
+          fi
+          dir="$(find . -name settings.gradle.kts -not -path './.git/*' | head -n 1 | xargs -r dirname)"
+          if [ -z "$dir" ]; then
+            echo "::error::settings.gradle.kts not found. Commit the project files (or the project .zip) to the repo."
+            exit 1
+          fi
+          echo "Gradle project: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK pieces
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "cmake;${CMAKE_VERSION}" "ndk;${NDK_VERSION}"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk" dist/PadTune-debug.apk
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PadTune-apk
+          path: dist/PadTune-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            **/build/reports/**
+            **/.cxx/**/*.log
+          if-no-files-found: ignore
